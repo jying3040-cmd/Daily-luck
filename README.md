@@ -2,11 +2,13 @@
 
 **本地优先的个人每日运势仪表盘** —— 八字排盘 · 分类指数 · 黄历宜忌 · 7 日趋势
 
-你的姓名与生辰只保存在你自己的电脑里，加密入库、离线可用，不上传任何服务器。
+你的姓名与生辰只保存在本机，加密存储、离线可用，不上传任何服务器。桌面版使用 SQLite；Android APK 在应用内使用 IndexedDB。
 
 ## Windows 版本下载
 
 [打开最新 Release 下载页](https://github.com/jying3040-cmd/Daily-luck/releases/latest)。发布包提供 Windows 10/11 x64 单文件 `.exe`（无需另装 Node.js）、完整源码 ZIP 和 `SHA256SUMS.txt` 校验文件。首次运行时应用会打开浏览器，个人数据保存在 `%LOCALAPPDATA%\DailyLuck\data`。该 `.exe` 未签名，Windows 可能显示 SmartScreen 安全提示。
+
+Android APK 可从项目源码构建。APK 内直接运行档案存储与运势计算，不依赖电脑上的服务或网络；卸载应用或清除应用数据会删除手机内的档案与报告。
 
 ## GitHub 仓库
 
@@ -18,7 +20,7 @@
 
 市面上的运势应用要么是网页小广告，要么要求你把生辰八字上传到陌生服务器。这个项目反其道而行：
 
-1. **数据 100% 本地**：档案存入本机 SQLite，姓名与手机尾号用 AES-256-GCM 加密后才落盘；服务只监听 `127.0.0.1`，没有账号、没有上报、没有追踪。
+1. **数据 100% 本地**：桌面版档案存入本机 SQLite，Android APK 使用应用内 IndexedDB；姓名与手机尾号以 AES-GCM 加密保存，没有账号、没有上报、没有追踪。
 2. **结果稳定可复现**：相同日期 + 相同档案 → 相同结果，并有测试锁定行为，不是每次刷新都变的随机数。
 3. **认真对待传统历法**：基于 `lunar-typescript` 计算真实的干支历、黄历宜忌与生肖冲煞，而不是编造话术。
 4. **工程完整**：TypeScript 全栈、API 集成测试、CI、Dependabot、issue 模板一应俱全，适合作为全栈参考项目阅读。
@@ -32,7 +34,7 @@
 | 五项指数 | 事业、财运、感情、健康、人际，附综合分与解读 |
 | 黄历宜忌 | 幸运色、幸运数字、幸运方位、贵人属相与冲煞生肖 |
 | 7 日趋势 | 以今天为中心的前后三天运势曲线 |
-| SQLite 缓存 | 报告按日缓存，重复访问零计算 |
+| 本机报告缓存 | 桌面版使用 SQLite，Android 使用 IndexedDB；报告按日缓存 |
 
 ### 分数是怎么生成的
 
@@ -59,8 +61,9 @@ Daily Luck 是**确定性的娱乐产品，不是预测模型**。相同档案�
 |---|---|
 | 前端 | Vue 3、TypeScript、Vite、Tailwind CSS 4、Lucide Icons |
 | 服务端 | Node.js、Fastify、`node:sqlite` |
+| Android | Capacitor 8、Android System WebView、本机 IndexedDB |
 | 历法 | `lunar-typescript` |
-| 加密 | Node `crypto`（AES-256-GCM） |
+| 加密 | 桌面端 Node `crypto`、Android Web Crypto（AES-256-GCM） |
 | 测试 | Node.js Test Runner、Fastify `inject()` |
 | 仓库结构 | npm workspaces（`frontend` + `server`） |
 
@@ -74,7 +77,8 @@ Daily Luck 是**确定性的娱乐产品，不是预测模型**。相同档案�
 │   └── src/
 │       ├── App.vue          页面组合与状态
 │       ├── components/      表单、命盘、报告、趋势图、运势签等
-│       └── lib/             API 客户端与类型
+│       └── lib/             API 客户端、本机存储与类型
+├── android/                 Capacitor Android 工程
 ├── server/                  Fastify 服务端
 │   └── src/
 │       ├── index.ts         服务入口
@@ -155,9 +159,10 @@ docker run --rm -p 3000:3000 -v daily-luck-data:/app/data daily-luck
 
 ## 数据与隐私
 
-- 源码运行时数据写入项目根目录的 `data/fortune.db`；Windows EXE 版写入 `%LOCALAPPDATA%\DailyLuck\data\fortune.db`。
+- 源码运行时数据写入项目根目录的 `data/fortune.db`；Windows EXE 版写入 `%LOCALAPPDATA%\DailyLuck\data\fortune.db`；Android 档案和报告保存在应用内 IndexedDB。
 - 姓名与手机尾号使用 AES-256-GCM 加密后入库。
-- 首次运行时会在对应数据目录生成 `secret.key` 本地密钥。
+- 桌面端首次运行时会在对应数据目录生成 `secret.key` 本地密钥。
+- Android 使用 Web Crypto AES-GCM 加密姓名与手机尾号，并禁用 Android 应用备份；卸载或清除应用数据会删除手机本机资料。
 - `data/`、构建产物、依赖和环境文件均已加入 `.gitignore`。
 - 服务默认只监听 `127.0.0.1`，且不开放跨域 API 访问。
 - 请同时备份数据库与密钥；**丢失 `secret.key` 后，已加密字段无法恢复**。

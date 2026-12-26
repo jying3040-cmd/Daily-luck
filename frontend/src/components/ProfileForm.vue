@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Check, Loader2 } from '@lucide/vue'
+import { normalizeBirthDateInput } from '../lib/date-input'
 import type { Profile } from '../lib/types'
 
 const props = defineProps<{
@@ -23,6 +24,13 @@ function update<K extends keyof Profile>(key: K, value: Profile[K]) {
 function setPhoneTail(event: Event) {
   const input = event.target as HTMLInputElement
   update('phoneTail', input.value.replace(/\D/g, '').slice(0, 4))
+}
+
+function normalizeBirthDate(event: Event) {
+  const input = event.target as HTMLInputElement
+  const normalized = normalizeBirthDateInput(input.value)
+  input.value = normalized
+  update('birthDate', normalized)
 }
 
 const savedLabel = computed(() =>
@@ -68,12 +76,18 @@ const bloodTypes = [
         <span class="mb-1.5 block text-xs font-medium text-ink-soft">出生日期</span>
         <input
           :value="modelValue.birthDate"
-          type="date"
+          type="text"
           name="birthdate"
           autocomplete="bday"
-          class="field"
+          inputmode="numeric"
+          maxlength="16"
+          placeholder="YYYY-MM-DD 或 YYYYMMDD"
+          aria-describedby="birthdate-help"
+          class="field min-h-11 text-base sm:text-sm"
           @input="update('birthDate', ($event.target as HTMLInputElement).value)"
+          @blur="normalizeBirthDate"
         />
+        <span id="birthdate-help" class="mt-1 block text-[11px] leading-4 text-ink-faint">可手动输入日期，也可用数字键盘输入 8 位数字</span>
       </label>
 
       <label class="block">
@@ -141,7 +155,7 @@ const bloodTypes = [
         <button
           type="button"
           :disabled="saving"
-          class="flex w-full items-center justify-center gap-2 rounded-[4px] bg-ink px-4 py-2.5 text-sm font-semibold text-sheet transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
+          class="flex min-h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-ink px-4 py-2.5 text-sm font-semibold text-sheet transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
           @click="emit('save', modelValue)"
         >
           <Loader2 v-if="saving" :size="15" class="animate-spin" aria-hidden="true" />

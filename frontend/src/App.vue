@@ -4,7 +4,7 @@ import ProfileForm from './components/ProfileForm.vue'
 import ChartPanel from './components/ChartPanel.vue'
 import ReportPanel from './components/ReportPanel.vue'
 import FortuneSlip from './components/FortuneSlip.vue'
-import { fetchProfile, fetchReports, saveProfile } from './lib/api'
+import { fetchProfile, fetchReports, isAndroidApp, saveProfile } from './lib/api'
 import type { Chart, Profile, Report } from './lib/types'
 
 const today = dateKey(new Date())
@@ -74,6 +74,31 @@ async function loadTrend() {
   }
 }
 
+async function reloadProfile() {
+  error.value = ''
+  try {
+    const result = await fetchProfile()
+    if (result.profile && result.chart) {
+      profile.value = result.profile
+      chart.value = result.chart
+      savedSnapshot.value = JSON.stringify(result.profile)
+      savedAt.value = new Date()
+    } else {
+      profile.value = { ...EMPTY_PROFILE }
+      chart.value = null
+      savedSnapshot.value = JSON.stringify(EMPTY_PROFILE)
+      savedAt.value = null
+    }
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  }
+}
+
+async function retryData() {
+  await reloadProfile()
+  if (!error.value) await loadTrend()
+}
+
 /** 保存按钮触发：校验 → 保存 → 刷新命盘与报告，并记录保存时间。 */
 async function handleSave(value: Profile) {
   if (!value.birthDate) {
@@ -97,20 +122,7 @@ async function handleSave(value: Profile) {
   await loadTrend()
 }
 
-onMounted(async () => {
-  try {
-    const result = await fetchProfile()
-    if (result.profile && result.chart) {
-      profile.value = result.profile
-      chart.value = result.chart
-      savedSnapshot.value = JSON.stringify(result.profile)
-      savedAt.value = new Date()
-    }
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
-  }
-  await loadTrend()
-})
+onMounted(retryData)
 </script>
 
 <template>
@@ -131,7 +143,7 @@ onMounted(async () => {
       </div>
     </header>
 
-    <main class="paper-in mx-auto grid max-w-6xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start">
+    <main class="paper-in mx-auto grid max-w-6xl gap-5 px-3 py-4 sm:px-6 sm:py-5 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start">
       <aside class="space-y-5">
         <ProfileForm
           v-model="profile"
@@ -144,11 +156,12 @@ onMounted(async () => {
         <ChartPanel :chart="chart" />
         <FortuneSlip v-if="chart" :today="today" :seed="slipSeed" />
       </aside>
-      <ReportPanel :report="report" :trend="reports" :loading="loading" :error="error" :today="today" :has-profile="hasProfile" @retry="loadTrend" />
+      <ReportPanel :report="report" :trend="reports" :loading="loading" :error="error" :today="today" :has-profile="hasProfile" @retry="retryData" />
     </main>
 
     <footer class="mx-auto max-w-6xl px-4 pb-8 pt-2 text-xs text-ink-faint sm:px-6">
-      数据仅保存在本机 SQLite，服务只监听 127.0.0.1。
+      <template v-if="isAndroidApp">档案和报告保存在手机本机；卸载应用或清除应用数据会删除这些资料。</template>
+      <template v-else>数据保存在本机 SQLite，服务只监听 127.0.0.1。</template>
     </footer>
   </div>
 </template>

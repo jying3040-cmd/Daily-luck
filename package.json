@@ -24,7 +24,12 @@
     "npm": ">=10"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.4.3",
     "@yao-pkg/pkg": "6.21.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@capacitor/android": "8.4.3",
+    "@capacitor/core": "8.4.3"
+  }
 }

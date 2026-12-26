@@ -6,38 +6,27 @@
 ## 1. 总体架构
 
 ```text
-┌──────────────────────────────────────────────┐
-│        浏览器（Vue 3 + TypeScript）             │
-│  档案表单 · 命盘面板 · 报告面板 · 趋势图 · 运势签  │
-└──────────────────┬───────────────────────────┘
-                   │ 同源 /api/*（开发时 Vite 代理）
-┌──────────────────▼───────────────────────────┐
-│            Fastify（Node.js）                  │
-│  ┌────────────┐  ┌──────────┐  ┌──────────┐  │
-│  │ 路由与校验   │  │ 运势算法  │  │ 静态托管  │  │
-│  │ app.ts     │  │ fortune  │  │ frontend │  │
-│  │ validate.ts│  │ .ts      │  │ /dist    │  │
-│  └─────┬──────┘  └────┬─────┘  └──────────┘  │
-│        │              │                       │
-│  ┌─────▼──────────────▼───────────────────┐  │
-│  │  crypto.ts（AES-256-GCM）               │  │
-│  │  db.ts（node:sqlite）                   │  │
-│  └────────────────┬───────────────────────┘  │
-└───────────────────┼──────────────────────────┘
-                    ▼
-        data/fortune.db（源码运行时 SQLite）
-        data/secret.key（源码运行时密钥）
-                    ▲
-                    │ 历法计算
-        lunar-typescript（进程内，无网络）
+桌面浏览器 / Windows EXE                      Android APK（Capacitor）
+Vue 3 + TypeScript                             Vue 3 + Android WebView
+       │ 同源 /api/*                                    │ lib/api.ts 平台分流
+       ▼                                                ▼
+Fastify（路由、校验、静态托管）                 mobile-api.ts（本机校验与运算）
+       │                                                │
+       ├── fortune.ts + fortune-tables.ts ◀─────────────┤
+       │                                                │
+       ▼                                                ▼
+SQLite + Node crypto                         IndexedDB + Web Crypto AES-GCM
+（data/fortune.db、secret.key）                （应用私有 WebView 数据）
 ```
+
+桌面端通过 Fastify 访问 SQLite；Android 端没有 Node.js 服务进程，因此由 `api.ts` 将请求分流到 `mobile-api.ts`，在应用本机运行相同的历法、命盘和报告算法，档案及报告缓存存入 IndexedDB。两端都不需要外部 API。
 
 ### 关键架构特征
 
 1. **无网络依赖**：历法计算在进程内完成，不调用任何外部 API。
 2. **单机单用户**：无账号、无会话、无多租户隔离。
 3. **默认只监听 `127.0.0.1`**：不是「配了才安全」，而是默认即不对外。
-4. **前端与 API 同源**：开发时 Vite 代理，生产时 Fastify 同端口托管静态资源，因此不需要 CORS。
+4. **桌面前端与 API 同源**：开发时 Vite 代理，生产时 Fastify 同端口托管静态资源；Android 端绕过 HTTP API，在 WebView 中调用本机适配器，因此不依赖电脑服务。
 5. **确定性算法**：运势计算的输入只有「档案 + 日期」，不含时间或随机源。
 
 ## 2. 前端架构
@@ -51,7 +40,10 @@
 | `frontend/src/main.ts` | 挂载入口 |
 | `frontend/src/App.vue` | 页面组合、档案/命盘/报告状态与数据加载 |
 | `frontend/src/style.css` | 全局样式与 Tailwind 引入 |
-| `frontend/src/lib/api.ts` | API 客户端（相对路径同源请求） |
+| `frontend/src/lib/api.ts` | API 分流：桌面走同源 HTTP，Android 走本机适配器 |
+| `frontend/src/lib/mobile-api.ts` | Android 档案校验、命盘与报告生成、缓存调度 |
+| `frontend/src/lib/mobile-storage.ts` | Android IndexedDB 与 Web Crypto 档案字段加密 |
+| `frontend/src/lib/date-input.ts` | 手动出生日期输入格式规范化 |
 | `frontend/src/lib/types.ts` | 与后端共享的 `Profile` / `Chart` / `Report` 类型定义 |
 
 ### 组件设计
@@ -78,14 +70,15 @@
 
 ### API 请求层
 
-`lib/api.ts` 提供 `fetchProfile` / `saveProfile` / `fetchReports`，统一处理：
+`lib/api.ts` 提供 `fetchProfile` / `saveProfile` / `fetchReports`，按运行平台选择数据路径：
 
-- 相对路径请求（`API_BASE = ''`），保证同源、无 CORS；
-- 非 2xx 响应解析后端 `{ error, message }` 并抛出可展示的中文错误。
+- 桌面端使用相对路径请求（`API_BASE = ''`），保证同源、无 CORS；非 JSON 或非 2xx 响应转换为可读错误。
+- Android 端通过 `mobile-api.ts` 运行本地校验和算法，使用 IndexedDB 存储档案及报告缓存。
+- `mobile-api.ts` 复用 `server/src/fortune.ts` 与 `server/src/validate.ts`，保持两端算法和约束一致。
 
 ### 错误处理方式
 
-请求失败统一抛出 `Error`，由 `App.vue` 捕获并展示。后端错误体格式固定为 `{ error, message }`，前端优先展示 `message`。
+请求失败统一抛出 `Error`，由 `App.vue` 捕获并展示。桌面后端错误体格式固定为 `{ error, message }`，前端优先展示 `message`；Android 本机校验和存储错误使用中文提示。
 
 ## 3. 后端架构
 
@@ -123,10 +116,12 @@
 
 | 模块 | 依赖 |
 |---|---|
-| 档案 | `db.openProfileStore` → `crypto` |
+| 档案（桌面） | `db.openProfileStore` → `crypto` |
+| 档案（Android） | `mobile-api` → `mobile-storage`（IndexedDB、Web Crypto） |
 | 命盘 | `fortune.buildChart` → `lunar-typescript` + `fortune-tables` |
 | 报告 | `fortune.buildReport` → `fortune.buildChart` + `fortune-tables` |
-| 缓存 | `db.openReportCache` → `node:sqlite` |
+| 缓存（桌面） | `db.openReportCache` → `node:sqlite` |
+| 缓存（Android） | `mobile-storage` → IndexedDB |
 | 校验 | `validate`（无依赖，纯函数） |
 | 加密 | `crypto` → `node:crypto` + `paths` |
 | 前端展示 | `lib/api` → `App.vue` → `components/*` |
@@ -135,7 +130,7 @@
 
 ## 5. 数据模型
 
-SQLite。源码运行时位于项目根目录 `data/fortune.db`；Windows EXE 版位于 `%LOCALAPPDATA%\DailyLuck\data\fortune.db`。
+桌面版使用 SQLite：源码运行时位于项目根目录 `data/fortune.db`，Windows EXE 版位于 `%LOCALAPPDATA%\DailyLuck\data\fortune.db`。Android APK 使用应用内 IndexedDB，数据库名为 `daily-luck-android`，包含 `profile`、`reports` 与 `settings` 对象仓库。
 
 ### profile（单行表）
 
@@ -152,9 +147,9 @@ SQLite。源码运行时位于项目根目录 `data/fortune.db`；Windows EXE �
 | `iv_phone` | TEXT NOT NULL DEFAULT `''` | 手机尾号的 IV |
 | `updated_at` | TEXT NOT NULL | 默认 `datetime('now')` |
 
-**加密策略**：姓名与手机尾号加密；出生日期、时辰、性别、血型以明文存储——它们是计算必需的输入，且本身不构成直接身份标识。
+**加密策略**：姓名与手机尾号加密；出生日期、时辰、性别、血型以明文存储——它们是计算必需的输入，且本身不构成直接身份标识。桌面端由 Node `crypto` 加密，Android 端由 Web Crypto 使用 AES-256-GCM 加密，非导出密钥保存在 IndexedDB。
 
-### daily_reports（报告缓存）
+桌面端 `daily_reports`（报告缓存）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -164,13 +159,16 @@ SQLite。源码运行时位于项目根目录 `data/fortune.db`；Windows EXE �
 | `created_at` | TEXT NOT NULL | 默认 `datetime('now')` |
 | 主键 | | `(date, jitter)` |
 
-**迁移**：启动时检查主键是否为 `(date, jitter)`；若为旧结构则重命名旧表、建新表并搬迁数据，整个过程包在事务中。
+**迁移**：桌面服务启动时检查主键是否为 `(date, jitter)`；若为旧结构则重命名旧表、建新表并搬迁数据，整个过程包在事务中。
+
+Android 端 `reports` 仓库以日期为键缓存报告，当前固定使用 `jitter=true`；档案变化时清空缓存，以免显示旧档案的结果。
 
 ### 数据生命周期
 
 - 档案：单行，随用户修改覆盖更新。
-- 报告缓存：按日累积，无自动清理；重复访问命中缓存。
-- 密钥：首次运行生成并写入数据库所在目录的 `secret.key`（源码运行时权限 `0600`）。
+- 桌面报告缓存：按日累积，无自动清理；重复访问命中缓存。
+- Android 档案与报告：保存在应用私有 WebView 数据内；卸载或清除应用数据会删除，Android 备份已禁用。
+- 桌面密钥：首次运行生成并写入数据库所在目录的 `secret.key`（源码运行时权限 `0600`）。Android Web Crypto 密钥作为不可导出的 `CryptoKey` 保存在 IndexedDB 的 `settings` 仓库。
 
 ## 6. API 与服务关系
 

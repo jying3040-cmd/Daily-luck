@@ -34,10 +34,22 @@ const catMood = computed(() => {
 
 <template>
   <section class="space-y-5">
-    <div v-if="!hasProfile" class="sheet p-8">
+    <div v-if="error && !report" class="sheet border-cinnabar/40 p-6 text-center">
+      <p class="text-sm font-medium text-cinnabar">无法加载本机数据：{{ error }}</p>
+      <p class="mt-1 text-xs text-ink-soft">请检查个人资料和本机存储后重试。</p>
+      <button
+        type="button"
+        class="mt-4 inline-flex min-h-11 items-center gap-2 rounded-[4px] bg-ink px-4 py-2 text-xs font-medium text-sheet transition-colors hover:bg-black"
+        @click="emit('retry')"
+      >
+        重试
+      </button>
+    </div>
+
+    <div v-else-if="!hasProfile" class="sheet p-8">
       <div class="relative mx-auto max-w-xs">
         <div class="bubble mb-4 text-center">
-          <p class="text-sm leading-6 text-ink">先在左侧写下你的生辰，我来帮你排盘～</p>
+          <p class="text-sm leading-6 text-ink">先填写并保存个人资料，我来帮你排盘～</p>
         </div>
         <FortuneCat mood="invite" class="mx-auto w-36" />
       </div>
@@ -49,18 +61,6 @@ const catMood = computed(() => {
     <div v-else-if="loading && !report" class="sheet flex items-center justify-center gap-2 p-10 text-sm text-ink-soft">
       <Loader2 :size="16" class="animate-spin" aria-hidden="true" />
       正在生成今日运势…
-    </div>
-
-    <div v-else-if="error && !report" class="sheet border-cinnabar/40 p-6 text-center">
-      <p class="text-sm font-medium text-cinnabar">无法连接本地服务：{{ error }}</p>
-      <p class="mt-1 text-xs text-ink-soft">请确认后端已启动（npm run dev 或 npm start），然后重试。</p>
-      <button
-        type="button"
-        class="mt-4 inline-flex items-center gap-2 rounded-[4px] bg-ink px-4 py-2 text-xs font-medium text-sheet transition-colors hover:bg-black"
-        @click="emit('retry')"
-      >
-        重试
-      </button>
     </div>
 
     <template v-else-if="report">
@@ -76,7 +76,7 @@ const catMood = computed(() => {
           <span class="seal mt-1 h-9 px-2 text-sm" :class="levelTone" style="transform: rotate(-2deg)">{{ report.level }}</span>
         </div>
 
-        <div class="grid grid-cols-2 divide-x divide-hairline sm:grid-cols-4">
+        <div class="grid grid-cols-2 sm:grid-cols-4">
           <div v-for="(pillar, label) in {
             年柱: report.todayEightChar.year,
             月柱: report.todayEightChar.month,
@@ -84,7 +84,7 @@ const catMood = computed(() => {
             时柱: report.todayEightChar.time,
           }"
             :key="label"
-            class="px-3 py-2.5 first:pl-0"
+            class="min-w-0 border-hairline py-2.5 odd:pr-3 even:border-l even:pl-3 sm:pr-3 sm:pl-3 sm:[&:not(:first-child)]:border-l sm:first:pl-0"
           >
             <div class="text-[11px] text-ink-faint">{{ label }}</div>
             <div class="font-display text-base text-ink">{{ pillar }}</div>
