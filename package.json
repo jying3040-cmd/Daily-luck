@@ -25,7 +25,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "8.4.3",
-    "@yao-pkg/pkg": "6.21.0"
+    "@yao-pkg/pkg": "6.27.0"
   },
   "license": "MIT",
   "dependencies": {
